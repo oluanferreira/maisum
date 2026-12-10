@@ -293,7 +293,7 @@ export default function RestaurantsPage() {
                   <tr key={restaurant.id} className="hover:bg-neutral-50">
                     <td className="px-6 py-4 text-sm font-medium">
                       <Link
-                        href={`/restaurants/${restaurant.id}`}
+                        href={`/restaurants/${restaurant.id}/painel`}
                         className="text-orange-600 hover:text-orange-800 hover:underline"
                       >
                         {restaurant.name}
@@ -376,3 +376,4 @@ export default function RestaurantsPage() {
     </div>
   )
 }
+
