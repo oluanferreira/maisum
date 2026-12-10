@@ -4,6 +4,7 @@ export const dynamic = 'force-dynamic'
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import { maskBrazilWhatsapp, normalizeBrazilWhatsapp } from '@maisum/shared'
 import { createClient } from '@/lib/supabase/client'
 
 interface City {
@@ -18,11 +19,38 @@ interface Restaurant {
   name: string
   is_active: boolean
   partner_status: PartnerStatus
+  partner_contract_approvals: { state: string; delivery_issue: boolean } | null
+  whatsapp: string | null
   created_at: string
   cities: { name: string } | null
 }
 
 const PAGE_SIZE = 20
+
+function getWhatsappLink(value: string | null): { href: string; label: string } | null {
+  const input = value?.trim() || ''
+  if (!/^\+?[\d\s().-]+$/.test(input)) return null
+
+  const digits = input.replace(/\D/g, '')
+  const isInternational = (digits.length === 12 || digits.length === 13) && digits.startsWith('55')
+  if (!isInternational && (input.startsWith('+') || (digits.length !== 10 && digits.length !== 11))) return null
+
+  const national = isInternational ? digits.slice(2) : digits
+  try {
+    if (national.length === 10) {
+      const ddd = national.slice(0, 2)
+      const subscriber = national.slice(2)
+      // Reuse the mobile validator for the DDD only; keep the business landline unchanged.
+      if (!/^[2-5]\d{7}$/.test(subscriber) || !normalizeBrazilWhatsapp(`${ddd}9${subscriber}`)) return null
+      return { href: `https://wa.me/55${national}`, label: `(${ddd}) ${subscriber.slice(0, 4)}-${subscriber.slice(4)}` }
+    }
+    const normalized = normalizeBrazilWhatsapp(national)
+    if (!normalized) return null
+    return { href: `https://wa.me/${normalized.slice(1)}`, label: maskBrazilWhatsapp(national) }
+  } catch {
+    return null
+  }
+}
 
 export default function RestaurantsPage() {
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
@@ -67,7 +95,7 @@ export default function RestaurantsPage() {
 
     let query = supabase
       .from('restaurants')
-      .select('*, cities(name)', { count: 'exact' })
+      .select('*, cities(name), partner_contract_approvals(state,delivery_issue)', { count: 'exact' })
       .order('created_at', { ascending: false })
       .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
 
@@ -112,7 +140,7 @@ export default function RestaurantsPage() {
     })
 
     if (error || !data || data.ok === false) {
-      setActionError('Não foi possível aprovar o parceiro. Tente novamente.')
+      setActionError(data?.error === 'missing_contract_data' ? 'Cadastro sem minuta ou e-mail. Confira o cadastro antes da emissão.' : 'Não foi possível aprovar o parceiro. Tente novamente.')
       setProcessingId(null)
       return
     }
@@ -170,6 +198,11 @@ export default function RestaurantsPage() {
   }
 
   function statusBadge(restaurant: Restaurant) {
+    const contract = restaurant.partner_contract_approvals
+    if (contract && contract.state !== 'completed') {
+      const labels: Record<string,string> = {queued:'Aguardando emissão', sent:'Aguardando assinatura', declined:'Assinatura recusada', void:'Contrato cancelado', expired:'Contrato expirado'}
+      return {label:contract.delivery_issue && contract.state==='sent' ? 'Verificar entrega no ClaW' : labels[contract.state], className:'bg-amber-100 text-amber-800'}
+    }
     if (restaurant.partner_status === 'pending') {
       return { label: 'Pendente', className: 'bg-amber-100 text-amber-800' }
     }
@@ -268,7 +301,7 @@ export default function RestaurantsPage() {
           <thead>
             <tr className="border-b border-neutral-200 bg-neutral-50">
               <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-neutral-500">Nome</th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-neutral-500">Cidade</th>
+              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-neutral-500">WhatsApp</th>
               <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-neutral-500">Status</th>
               <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-neutral-500">Data</th>
               <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-neutral-500">Ações</th>
@@ -286,6 +319,7 @@ export default function RestaurantsPage() {
             ) : (
               restaurants.map((restaurant) => {
                 const badge = statusBadge(restaurant)
+                const whatsapp = getWhatsappLink(restaurant.whatsapp)
                 const processing = processingId === restaurant.id
                 const needsApproval = restaurant.partner_status === 'pending' || restaurant.partner_status === 'rejected'
 
@@ -293,13 +327,27 @@ export default function RestaurantsPage() {
                   <tr key={restaurant.id} className="hover:bg-neutral-50">
                     <td className="px-6 py-4 text-sm font-medium">
                       <Link
-                        href={`/restaurants/${restaurant.id}`}
+                        href={`/restaurants/${restaurant.id}/painel`}
                         className="text-orange-600 hover:text-orange-800 hover:underline"
                       >
                         {restaurant.name}
                       </Link>
                     </td>
-                    <td className="px-6 py-4 text-sm text-neutral-600">{restaurant.cities?.name || '—'}</td>
+                    <td className="px-6 py-4 text-sm text-neutral-600">
+                      {whatsapp ? (
+                        <a
+                          href={whatsapp.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Abrir WhatsApp de ${restaurant.name} (${whatsapp.label})`}
+                          className="whitespace-nowrap font-medium text-green-700 underline underline-offset-2 hover:text-green-900"
+                        >
+                          {whatsapp.label}
+                        </a>
+                      ) : (
+                        <span aria-label="Sem WhatsApp válido">—</span>
+                      )}
+                    </td>
                     <td className="px-6 py-4 text-sm">
                       <span className={`inline-flex rounded-full px-2 py-1 text-xs font-medium ${badge.className}`}>
                         {badge.label}
@@ -307,14 +355,14 @@ export default function RestaurantsPage() {
                     </td>
                     <td className="px-6 py-4 text-sm text-neutral-600">{formatDate(restaurant.created_at)}</td>
                     <td className="px-6 py-4 text-sm">
-                      {needsApproval ? (
+                      {needsApproval && restaurant.partner_contract_approvals ? <span className="text-xs">Acompanhar no ClaW</span> : needsApproval ? (
                         <div className="flex items-center gap-2">
                           <button
                             onClick={() => approvePartner(restaurant.id)}
                             disabled={processing}
                             className="rounded bg-green-100 px-3 py-1.5 text-xs font-semibold text-green-700 transition-colors hover:bg-green-200 disabled:opacity-50"
                           >
-                            {processing ? 'Processando...' : 'Aprovar'}
+                            {processing ? 'Processando...' : 'Aprovar e enviar contrato'}
                           </button>
                           {restaurant.partner_status === 'pending' && (
                             <button
@@ -376,3 +424,5 @@ export default function RestaurantsPage() {
     </div>
   )
 }
+
+

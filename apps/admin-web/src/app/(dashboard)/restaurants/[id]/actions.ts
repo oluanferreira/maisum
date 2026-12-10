@@ -55,7 +55,6 @@ export async function updateRestaurant(id: string, formData: any) {
       cuisine_type: null,
       latitude: coords?.lat ?? formData.latitude,
       longitude: coords?.lng ?? formData.longitude,
-      is_active: true, // Garante que continue ativo
     })
     .eq('id', id)
 
@@ -68,3 +67,4 @@ export async function updateRestaurant(id: string, formData: any) {
   
   return { ok: true }
 }
+
