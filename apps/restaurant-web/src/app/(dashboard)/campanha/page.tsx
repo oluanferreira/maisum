@@ -64,6 +64,7 @@ export default async function CampaignPage() {
           </section>
         </article>
       })}
-    <Link href="/suporte" className="inline-block text-[#ff977e] underline">Solicitar uma alteração ao suporte</Link>
+    <a href="https://wa.me/5577999571376?text=Ol%C3%A1%2C%20sou%20parceiro%20do%20%2BUM%20e%20preciso%20de%20ajuda." className="flex min-h-12 items-center justify-center rounded-full bg-[#ff7959] px-5 py-3 font-semibold text-[#17110b]">Falar com suporte</a>
   </section>
 }
+

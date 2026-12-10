@@ -3,7 +3,6 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
-  ChatCircle,
   Receipt,
   Storefront,
 
@@ -14,7 +13,6 @@ import { createClient } from '@/../lib/supabase/client'
 const navItems = [
   { href: '/pedidos', label: 'Usos', icon: Receipt },
   { href: '/campanha', label: 'Minha campanha', icon: Storefront },
-  { href: '/suporte', label: 'Suporte', icon: ChatCircle },
 
 ]
 
@@ -75,5 +73,6 @@ export function Sidebar() {
     </>
   )
 }
+
 
 
