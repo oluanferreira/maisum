@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import {
   ChatCircle,
   Receipt,
+  Storefront,
 
   SignOut,
 } from '@phosphor-icons/react'
@@ -12,6 +13,7 @@ import { createClient } from '@/../lib/supabase/client'
 
 const navItems = [
   { href: '/pedidos', label: 'Usos', icon: Receipt },
+  { href: '/campanha', label: 'Minha campanha', icon: Storefront },
   { href: '/suporte', label: 'Suporte', icon: ChatCircle },
 
 ]
@@ -73,4 +75,5 @@ export function Sidebar() {
     </>
   )
 }
+
 
