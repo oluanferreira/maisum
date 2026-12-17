@@ -22,6 +22,72 @@ function digitsOnly(value: string) {
   return value.replace(/\D/g, '')
 }
 
+const IMAGE_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+}
+
+async function uploadSignupImages(
+  supabase: ReturnType<typeof createClient>,
+  userId: string,
+  logo: File | null,
+  cover: File | null,
+): Promise<string> {
+  const { data: restaurant, error: findError } = await supabase
+    .from('restaurants')
+    .select('id')
+    .eq('admin_user_id', userId)
+    .maybeSingle()
+  if (findError || !restaurant) {
+    return 'Cadastro recebido, mas não localizamos o estabelecimento para anexar as imagens. Adicione logotipo e capa depois no perfil do parceiro.'
+  }
+
+  const updates: { logo_url?: string; photos?: string[] } = {}
+  const failures: string[] = []
+
+  async function upload(file: File, path: string, label: string) {
+    const ext = IMAGE_EXT[file.type]
+    if (!ext || file.size > 8 * 1024 * 1024) {
+      failures.push(`${label} (use JPG, PNG ou WebP até 8 MB)`)
+      return null
+    }
+    const finalPath = `${path}.${ext}`
+    const { error } = await supabase.storage
+      .from('restaurant-photos')
+      .upload(finalPath, file, { upsert: true, contentType: file.type })
+    if (error) {
+      failures.push(label)
+      return null
+    }
+    const { data } = supabase.storage.from('restaurant-photos').getPublicUrl(finalPath)
+    return `${data.publicUrl}?v=${Date.now()}`
+  }
+
+  if (logo) {
+    const url = await upload(logo, `logos/${restaurant.id}`, 'logotipo')
+    if (url) updates.logo_url = url
+  }
+  if (cover) {
+    const url = await upload(cover, `${restaurant.id}/cover-${Date.now()}`, 'foto de capa')
+    if (url) updates.photos = [url]
+  }
+
+  if (Object.keys(updates).length) {
+    const { error } = await supabase
+      .from('restaurants')
+      .update(updates)
+      .eq('id', restaurant.id)
+      .select('id')
+      .single()
+    if (error) failures.push('salvar as imagens no cadastro')
+  }
+
+  return failures.length
+    ? `Cadastro recebido, mas não conseguimos enviar: ${failures.join(', ')}. Você pode adicionar depois no perfil do parceiro.`
+    : ''
+}
+
 export default function PartnerSignupPage() {
   const [cities, setCities] = useState<City[]>([])
   const [responsibleName, setResponsibleName] = useState('')
@@ -38,6 +104,9 @@ export default function PartnerSignupPage() {
   const [cepLoading, setCepLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
+  const [logoFile, setLogoFile] = useState<File | null>(null)
+  const [coverFile, setCoverFile] = useState<File | null>(null)
+  const [imageWarning, setImageWarning] = useState('')
 
   useEffect(() => {
     async function loadCities() {
@@ -175,6 +244,17 @@ export default function PartnerSignupPage() {
         return
       }
 
+      // Logotipo e capa desde o cadastro: grava nos mesmos campos que o
+      // admin/app leem (restaurants.logo_url e photos[0] = capa).
+      if ((logoFile || coverFile) && data.session) {
+        const warning = await uploadSignupImages(supabase, data.user.id, logoFile, coverFile)
+        if (warning) setImageWarning(warning)
+      } else if (logoFile || coverFile) {
+        setImageWarning(
+          'Cadastro recebido, mas as imagens não foram enviadas porque o email precisa ser confirmado antes. Você pode adicioná-las depois no perfil do parceiro.',
+        )
+      }
+
       if (data.session) {
         await supabase.auth.signOut()
       }
@@ -291,6 +371,31 @@ export default function PartnerSignupPage() {
                   className={inputClass}
                 />
               </Field>
+            </div>
+          </div>
+
+          <div className="border-t border-[#332b20] pt-5">
+            <div className="space-y-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#766b60]">Imagens do estabelecimento</p>
+              <Field label="Logotipo (opcional)">
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => setLogoFile(event.target.files?.[0] || null)}
+                  className={inputClass}
+                />
+              </Field>
+              <Field label="Foto de capa (opcional)">
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => setCoverFile(event.target.files?.[0] || null)}
+                  className={inputClass}
+                />
+              </Field>
+              <p className="text-[11px] leading-5 text-[#776b60]">
+                JPG, PNG ou WebP até 8 MB. Dá para trocar depois no perfil do parceiro.
+              </p>
             </div>
           </div>
 
