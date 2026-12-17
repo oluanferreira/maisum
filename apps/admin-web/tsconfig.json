@@ -24,6 +24,9 @@
       ],
       "@maisum/ui": [
         "../../packages/ui/src"
+      ],
+      "@/../lib/*": [
+        "./lib/*"
       ]
     },
     "allowJs": true,
