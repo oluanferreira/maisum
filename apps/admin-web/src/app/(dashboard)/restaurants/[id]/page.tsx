@@ -32,7 +32,7 @@ interface City {
   name: string
 }
 
-import { updateRestaurant } from './actions'
+import { updateRestaurant, updateRestaurantImages } from './actions'
 
 export default function RestaurantEditPage() {
   const params = useParams()
@@ -41,6 +41,12 @@ export default function RestaurantEditPage() {
   const restaurantId = params.id as string
   const [cities, setCities] = useState<City[]>([])
   const [existingPhotos, setExistingPhotos] = useState<string[]>([])
+  const [logoUrl, setLogoUrl] = useState<string | null>(null)
+  const [logoFile, setLogoFile] = useState<File | null>(null)
+  const [logoPreview, setLogoPreview] = useState<string | null>(null)
+  const [removeLogo, setRemoveLogo] = useState(false)
+  const [removedPhotos, setRemovedPhotos] = useState<string[]>([])
+  const [success, setSuccess] = useState('')
   const [newPhotos, setNewPhotos] = useState<File[]>([])
   const [newPreviews, setNewPreviews] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
@@ -91,6 +97,7 @@ export default function RestaurantEditPage() {
     })
 
     setExistingPhotos(data.photos || [])
+    setLogoUrl(data.logo_url || null)
     setLoading(false)
   }
 
@@ -115,22 +122,17 @@ export default function RestaurantEditPage() {
     setNewPreviews((prev) => prev.filter((_, i) => i !== index))
   }
 
-  async function removeExistingPhoto(photoUrl: string) {
-    // Extract file path from URL
-    const urlParts = photoUrl.split('/restaurant-photos/')
-    if (urlParts.length === 2) {
-      const filePath = urlParts[1]
-      await supabase.storage.from('restaurant-photos').remove([filePath])
-    }
+  function removeExistingPhoto(photoUrl: string) {
+    setExistingPhotos((prev) => prev.filter((p) => p !== photoUrl))
+    setRemovedPhotos((prev) => [...prev, photoUrl])
+  }
 
-    const updatedPhotos = existingPhotos.filter((p) => p !== photoUrl)
-    setExistingPhotos(updatedPhotos)
-
-    // Update in database
-    await supabase
-      .from('restaurants')
-      .update({ photos: updatedPhotos })
-      .eq('id', restaurantId)
+  function handleLogoSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] || null
+    if (!file) return
+    setLogoFile(file)
+    setRemoveLogo(false)
+    setLogoPreview(URL.createObjectURL(file))
   }
 
   async function onSubmit(data: RestaurantFormData) {
@@ -144,38 +146,27 @@ export default function RestaurantEditPage() {
         throw new Error(result.error)
       }
 
-      // 2. Upload new photos if any
-      let allPhotos = [...existingPhotos]
+      // 2. Imagens (logo + capa/galeria) via server action, com erro visível
+      const imageForm = new FormData()
+      if (logoFile) imageForm.set('logoFile', logoFile)
+      if (removeLogo) imageForm.set('removeLogo', 'true')
+      for (const photo of newPhotos) imageForm.append('photoFiles', photo)
+      for (const url of removedPhotos) imageForm.append('removePhotos', url)
 
-      if (newPhotos.length > 0) {
-        for (const photo of newPhotos) {
-          const ext = photo.name.split('.').pop()
-          const fileName = `${restaurantId}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`
-
-          const { error: uploadError } = await supabase.storage
-            .from('restaurant-photos')
-            .upload(fileName, photo)
-
-          if (uploadError) {
-            console.error('Erro ao fazer upload:', uploadError)
-            continue
-          }
-
-          const { data: urlData } = supabase.storage
-            .from('restaurant-photos')
-            .getPublicUrl(fileName)
-
-          allPhotos.push(urlData.publicUrl)
-        }
-
-        // 3. Update photos array
-        await supabase
-          .from('restaurants')
-          .update({ photos: allPhotos })
-          .eq('id', restaurantId)
+      const imageResult = await updateRestaurantImages(restaurantId, imageForm)
+      if (!imageResult.ok) {
+        throw new Error(imageResult.error || 'Erro ao salvar as imagens')
       }
 
-      router.push('/restaurants')
+      setLogoUrl(imageResult.logo_url ?? null)
+      setExistingPhotos(imageResult.photos || [])
+      setLogoFile(null)
+      setLogoPreview(null)
+      setRemoveLogo(false)
+      setNewPhotos([])
+      setNewPreviews([])
+      setRemovedPhotos([])
+      setSuccess('Restaurante e imagens salvos e confirmados.')
       router.refresh()
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Erro ao atualizar restaurante'
@@ -215,6 +206,12 @@ export default function RestaurantEditPage() {
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
+        </div>
+      )}
+
+      {success && (
+        <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+          {success}
         </div>
       )}
 
@@ -327,6 +324,38 @@ export default function RestaurantEditPage() {
           </div>
         </div>
 
+        {/* Logotipo */}
+        <div>
+          <label className="mb-1 block text-sm font-medium text-neutral-700">
+            Logotipo
+          </label>
+          {(logoPreview || (logoUrl && !removeLogo)) && (
+            <div className="mb-3 flex items-center gap-3">
+              <img
+                src={logoPreview || logoUrl || ''}
+                alt="Logotipo do restaurante"
+                className="h-24 w-24 rounded-lg border border-neutral-200 object-cover"
+              />
+              <button
+                type="button"
+                onClick={() => { setLogoFile(null); setLogoPreview(null); setRemoveLogo(true) }}
+                className="rounded-lg border border-red-200 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50"
+              >
+                Remover logotipo
+              </button>
+            </div>
+          )}
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handleLogoSelect}
+            className="w-full text-sm text-neutral-600 file:mr-4 file:rounded-lg file:border-0 file:bg-orange-50 file:px-4 file:py-2 file:text-sm file:font-medium file:text-orange-600 hover:file:bg-orange-100"
+          />
+          <p className="mt-1 text-xs text-neutral-500">
+            JPG, PNG ou WebP até 8 MB. A primeira foto da galeria abaixo é a capa.
+          </p>
+        </div>
+
         {/* Existing Photos */}
         {existingPhotos.length > 0 && (
           <div>
@@ -357,7 +386,7 @@ export default function RestaurantEditPage() {
         {/* New Photos */}
         <div>
           <label className="mb-1 block text-sm font-medium text-neutral-700">
-            Adicionar fotos ({totalPhotos}/5)
+            Foto de capa e galeria ({totalPhotos}/5)
           </label>
           <input
             type="file"
